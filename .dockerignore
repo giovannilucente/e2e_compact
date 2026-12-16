@@ -1,0 +1,7 @@
+.git
+.venv
+inference_results
+**/__pycache__
+*.pyc
+Dockerfile
+.dockerignore

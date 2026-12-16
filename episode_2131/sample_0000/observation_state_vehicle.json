@@ -1,0 +1,10 @@
+{
+  "speed": 0.1953125,
+  "heading": 163.635498046875,
+  "heading_error": 180.0,
+  "hp_loc_latitude": 48.023582458496094,
+  "hp_loc_longitude": 7.812404155731201,
+  "hp_loc_altitude": 48.023582458496094,
+  "acceleration_x": 0.010000228881835938,
+  "acceleration_y": 0.19999980926513672
+}

@@ -1,2 +1,290 @@
-# e2e_compact
-A compact end to end driving model that receives the frontal camera image and outputs a trajectory.
+# End-to-end CVAE — single-frame inference
+
+Minimal, inference-only repository for an end-to-end trajectory prediction model.
+
+The model is a conditional variational autoencoder (CVAE) that receives **one front-camera image only**. It does not use navigation commands, waypoints, maps, vehicle state, or a history of past trajectories. At generation time the image is the sole conditioning input.
+
+The repository contains:
+
+- the model definition,
+- the trained checkpoint,
+- two samples from `episode_2131`,
+- a `main()` test that runs both samples and saves prediction plots,
+- a Docker environment with every runtime dependency.
+
+There is no training code in this repository.
+
+---
+
+## Requirements
+
+- Docker
+- Git
+- Optional: an NVIDIA GPU with a working driver and the
+  [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html)
+  for GPU inference
+
+The test also runs on CPU, just more slowly. The model is small, so CPU inference is practical.
+
+Disk space: the CUDA base image is large (the base layer alone is about 4.1 GB), so allow roughly 8–10 GB for the build.
+
+---
+
+## Quick start
+
+### 1. Clone the repository
+
+Clone the repository using its Git URL and put it in a local directory named
+`cvae-inference`:
+
+```bash
+git clone <repository-url> cvae-inference
+cd cvae-inference
+```
+
+Replace `<repository-url>` with the repository's HTTPS or SSH clone URL.
+
+Before building, confirm that the weights and episode samples are present:
+
+```bash
+ls -lh results/CVAE_traj_reconstruction_kld/best_model.pt
+ls episode_2131/sample_0000/front_left.png
+ls episode_2131/sample_0100/front_left.png
+```
+
+Both sample directories and the checkpoint are required by the test.
+
+### 2. Build the Docker image
+
+```bash
+docker build -t cvae-inference:latest .
+```
+
+The first build downloads the PyTorch CUDA runtime image and installs the few additional Python packages. Later builds are cached and much faster.
+
+### 3. Run the inference test
+
+Create a host directory for the output plots, then run the container:
+
+```bash
+mkdir -p inference_results
+
+docker run --rm --gpus all \
+  -v "$PWD/inference_results:/app/inference_results" \
+  cvae-inference:latest
+```
+
+`--gpus all` is optional. Omit it to run on CPU:
+
+```bash
+docker run --rm \
+  -v "$PWD/inference_results:/app/inference_results" \
+  cvae-inference:latest
+```
+
+The image's default command is:
+
+```bash
+python models/CVAE.py
+```
+
+so no command needs to be passed to `docker run`.
+
+### 4. Check the result
+
+The container prints one line per sample and then `Test passed`:
+
+```text
+Device: cuda
+Weights: /app/results/CVAE_traj_reconstruction_kld/best_model.pt
+Episode: /app/episode_2131 (2 samples)
+[sample_0000] predicted (64, 30, 2) | endpoint: x=1.61±0.02 m, y=-0.02±0.02 m | plot: /app/inference_results/episode_2131_sample_0000_predictions.png
+[sample_0100] predicted (64, 30, 2) | endpoint: x=19.03±0.01 m, y=0.70±0.01 m | plot: /app/inference_results/episode_2131_sample_0100_predictions.png
+Test passed. Plots saved to /app/inference_results
+```
+
+Exact endpoint values can differ slightly with hardware, PyTorch version, and floating-point behavior. The command exits non-zero if any check fails.
+
+Two plots are written to the mounted host directory:
+
+```text
+inference_results/
+├── episode_2131_sample_0000_predictions.png
+└── episode_2131_sample_0100_predictions.png
+```
+
+Each plot shows the front-camera image on the left and the 64 sampled future trajectories on the right.
+
+---
+
+## What the test does
+
+For each of the two samples, `models/CVAE.py`:
+
+1. Loads `front_left.png`.
+2. Resizes the shorter side to 256 pixels and center-pads or center-crops it to 256×256.
+3. Runs the image through the CVAE prior and decoder — no posterior encoder and no ground-truth trajectory are used.
+4. Samples 64 future trajectories of 30 steps, each step being a 2D delta.
+5. Converts the normalized deltas to meters with `cumsum(delta * 10.0)`.
+6. Verifies:
+   - the output shape is `(64, 30, 2)`,
+   - all values are finite,
+   - the mean endpoint is forward (`x > 0`),
+   - the sampled endpoints have non-zero spread.
+7. Saves a two-panel PNG with the camera image and the trajectories.
+
+The camera image is the only per-sample input used by inference. The other files in each sample directory (`action.json`, `map.png`, waypoint files, other cameras) are left in place because they are part of the original episode data, but they are not read by this test.
+
+The black line in the right-hand plot is the mean of the 64 samples. The red star is the vehicle origin. Axes are in meters: `x` forward, `y` left.
+
+---
+
+## Model and checkpoint
+
+| Item | Value |
+|---|---|
+| Model | Single-frame conditional VAE (`CVAE`) |
+| Conditioning input | One `front_left.png` image, RGB 256×256 |
+| Future trajectory | 30 steps × 2D deltas |
+| Sampled trajectories | 64 |
+| `hidden_dim` | 32 |
+| `latent_dim` | 64 |
+| `input_dim` | 2 |
+| `input_len` | 30 |
+| `img_size` | 256 |
+| `pretrained` | `False` |
+| Delta scale | 10.0 |
+| Weights | `results/CVAE_traj_reconstruction_kld/best_model.pt` (~43 MB) |
+
+Architecture outline:
+
+- A ResNet-18 backbone tokenizes the image. It is constructed without pretrained weights, matching the checkpoint.
+- Image tokens condition a transformer encoder/decoder through cross-attention.
+- During generation, the image is passed through the prior head `pri(c)` to produce the latent distribution; the decoder consumes the sampled latent and the image tokens.
+- The trajectory vector tokenizer and posterior encoder are part of the model definition but are not used for generation.
+
+The model configuration in `main()` is intentionally matched to the checkpoint. Changing `hidden_dim`, `input_dim`, `input_len`, `img_size`, or `latent_dim` will make `load_state_dict` fail.
+
+---
+
+## Repository layout
+
+```text
+cvae-inference/
+├── Dockerfile
+├── requirements.txt
+├── .dockerignore
+├── README.md
+├── models/
+│   └── CVAE.py
+├── results/
+│   └── CVAE_traj_reconstruction_kld/
+│       └── best_model.pt
+├── episode_2131/
+│   ├── sample_0000/
+│   │   ├── front_left.png
+│   │   ├── action.json
+│   │   ├── map.png
+│   │   ├── observation_state_vehicle.json
+│   │   ├── observation_state_waypoints.json
+│   │   └── ... other camera images
+│   └── sample_0100/
+│       └── ... same structure
+└── inference_results/          # created by the test
+    ├── episode_2131_sample_0000_predictions.png
+    └── episode_2131_sample_0100_predictions.png
+```
+
+`inference_results/` is a host-side output directory. It is mounted into the container and is excluded from the Docker build context.
+
+---
+
+## Docker image contents
+
+- Base: `pytorch/pytorch:2.11.0-cuda12.8-cudnn9-runtime`
+- Installed from `requirements.txt`:
+  - `torch==2.11.0`
+  - `torchvision==0.26.0`
+  - `numpy==2.5.5`
+  - `pillow==13.0.0`
+  - `matplotlib==3.11.2`
+- Copied into the image:
+  - `models/`
+  - `results/`
+  - `episode_2131/`
+- Working directory: `/app`
+- Default user: UID/GID `1000:1000`
+- Matplotlib uses the non-interactive `Agg` backend, so no display is required.
+
+Only the inference assets are copied. Training data, Git metadata, the `.venv`, and previous inference outputs are not part of the image.
+
+---
+
+## Troubleshooting
+
+### Docker cannot access the GPU
+
+If Docker reports an error such as:
+
+```text
+could not select device driver "" with capabilities: [[gpu]]
+```
+
+the NVIDIA Container Toolkit is not installed or Docker was not restarted after installation. Verify the host first:
+
+```bash
+nvidia-smi
+docker run --rm --gpus all pytorch/pytorch:2.11.0-cuda12.8-cudnn9-runtime nvidia-smi
+```
+
+If the second command fails, fix the NVIDIA Container Toolkit setup. Alternatively, omit `--gpus all` and run on CPU.
+
+### Permission denied when writing plots
+
+The image runs as UID/GID `1000:1000`. If your host user has a different UID/GID, the mounted `inference_results` directory may not be writable. Either make it writable:
+
+```bash
+mkdir -p inference_results
+chmod 777 inference_results
+```
+
+or run the container as your own user (the mounted directory must be writable by that user):
+
+```bash
+docker run --rm --gpus all \
+  --user "$(id -u):$(id -g)" \
+  -e HOME=/tmp \
+  -e MPLCONFIGDIR="/tmp/matplotlib-$(id -u)" \
+  -v "$PWD/inference_results:/app/inference_results" \
+  cvae-inference:latest
+```
+
+### Missing weights or episode
+
+The test raises `FileNotFoundError` if the checkpoint or one of the two sample directories is missing. Confirm the paths shown in the Quick start section. These assets must be present in the cloned working tree before the image is built.
+
+### The build is slow
+
+The base image contains CUDA, cuDNN, and PyTorch and is several gigabytes. The first build is dominated by that download. Subsequent builds reuse the cached layers.
+
+### Inspecting a failed run
+
+Run the container without `--rm` to keep it, then inspect the logs and files:
+
+```bash
+docker run --name cvae-inference-test --gpus all \
+  -v "$PWD/inference_results:/app/inference_results" \
+  cvae-inference:latest
+
+docker logs cvae-inference-test
+docker rm cvae-inference-test
+```
+
+---
+
+## Notes and limitations
+
+- This is an inference-only snapshot. The checkpoint was selected for trajectory reconstruction, and the repository does not include the training pipeline or dataset.
+- The 64 trajectories from this checkpoint have low diversity: the sampled endpoints are very close to each other. The plots therefore show a tight bundle around the mean rather than a clearly multimodal distribution. The image-conditioned mean speed still differs strongly between the two samples (a nearly stopped scene versus a moving scene).
+- Predictions are in the vehicle frame at the current frame: `x` forward, `y` left, in meters, over 30 future steps.
+- The model expects the same preprocessing used during training: shorter side resized to 256, then center-padded or center-cropped to 256×256.
