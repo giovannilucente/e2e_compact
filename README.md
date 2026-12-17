@@ -179,6 +179,22 @@ The model configuration in `main()` is intentionally matched to the checkpoint. 
 
 ---
 
+## Front camera
+
+The model consumes one image from the vehicle's front camera (`front_left`), an e-con Systems AR0233-based GMSL module. The figures below are the module's published sensor and lens specifications.
+
+| Item | Value |
+|---|---|
+| Native resolution | 1920 × 1080 (16:9) |
+| Sensor | onsemi AR0233AT, 1/2.5", 3 µm pixels |
+| Lens | Fixed-focus M12 (S-mount) |
+| Field of view | 129.7° diagonal, 110.65° horizontal, 61.16° vertical |
+| Shutter | Rolling |
+
+No calibrated intrinsic matrix or focal length is published for this camera, so the values above are the lens field of view rather than a camera model. Inference does not use intrinsics: the image is resized and center-cropped to 256 × 256, so the network sees roughly the central 78° of the horizontal field of view.
+
+---
+
 ## Repository layout
 
 ```text
@@ -186,6 +202,7 @@ cvae-inference/
 ├── Dockerfile
 ├── requirements.txt
 ├── .dockerignore
+├── LICENSE
 ├── README.md
 ├── models/
 │   └── CVAE.py
@@ -299,3 +316,9 @@ docker rm cvae-inference-test
 - The 64 trajectories from this checkpoint have low diversity: the sampled endpoints are very close to each other. The plots therefore show a tight bundle around the mean rather than a clearly multimodal distribution. The image-conditioned mean speed still differs strongly between the two samples (a nearly stopped scene versus a moving scene).
 - Predictions are in the vehicle frame at the current frame: `x` forward, `y` left, in meters, over 30 future steps.
 - The model expects the same preprocessing used during training: shorter side resized to 256, then center-padded or center-cropped to 256×256.
+
+---
+
+## License
+
+Released under the [MIT License](LICENSE). You are free to use, modify, and redistribute this repository, including the model definition, the checkpoint, and the example samples, with attribution and without warranty.
