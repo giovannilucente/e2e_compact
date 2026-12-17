@@ -1,6 +1,6 @@
 .git
 .venv
-inference_results
+plots
 **/__pycache__
 *.pyc
 Dockerfile

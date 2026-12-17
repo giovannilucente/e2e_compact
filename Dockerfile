@@ -19,10 +19,10 @@ RUN python -m pip install --no-cache-dir --break-system-packages -r /app/require
 
 # Only the files needed by the inference test are copied into the image.
 COPY models /app/models
-COPY results /app/results
-COPY episode_2131 /app/episode_2131
+COPY weights /app/weights
+COPY example /app/example
 
-RUN mkdir -p /app/inference_results /tmp/matplotlib && \
+RUN mkdir -p /app/plots /tmp/matplotlib && \
     chown -R 1000:1000 /app /tmp/matplotlib
 USER 1000:1000
 

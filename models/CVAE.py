@@ -257,7 +257,7 @@ IMG_SIZE = 256
 TRAJ_LEN = 30
 SCALE = 10.0
 NUM_PREDICTIONS = 64
-EPISODE_NAME = "episode_2131"
+EXAMPLE_NAME = "example"
 
 
 def preprocess_front_image(image_path, img_size=IMG_SIZE):
@@ -321,10 +321,18 @@ def save_prediction_plot(image, trajectory, output_path, sample_name):
     x_max = max(0.0, trajectories[:, :, 0].max())
     y_min = min(0.0, trajectories[:, :, 1].min())
     y_max = max(0.0, trajectories[:, :, 1].max())
-    x_pad = max(0.5, 0.1 * (x_max - x_min))
-    y_pad = max(0.5, 0.1 * (y_max - y_min))
-    axes[1].set_xlim(x_min - x_pad, x_max + x_pad)
-    axes[1].set_ylim(y_min - y_pad, y_max + y_pad)
+
+    # Use one span for both axes so that 1 m is the same length on screen
+    # in the forward and lateral directions.
+    span = max(x_max - x_min, y_max - y_min)
+    pad = max(0.5, 0.05 * span)
+    center_x = 0.5 * (x_min + x_max)
+    center_y = 0.5 * (y_min + y_max)
+    half = 0.5 * span + pad
+
+    axes[1].set_xlim(center_x - half, center_x + half)
+    axes[1].set_ylim(center_y - half, center_y + half)
+    axes[1].set_aspect("equal", adjustable="box")
 
     axes[1].set_xlabel("Forward [m]")
     axes[1].set_ylabel("Left [m]")
@@ -350,27 +358,27 @@ def save_prediction_plot(image, trajectory, output_path, sample_name):
 
 def main():
     root = Path(__file__).resolve().parents[1]
-    weights_path = root / "results" / "CVAE_traj_reconstruction_kld" / "best_model.pt"
-    episode_dir = root / EPISODE_NAME
-    output_dir = root / "inference_results"
+    weights_path = root / "weights" / "best_model.pt"
+    example_dir = root / EXAMPLE_NAME
+    output_dir = root / "plots"
 
     if not weights_path.is_file():
         raise FileNotFoundError(f"Missing weights: {weights_path}")
 
-    if not episode_dir.is_dir():
-        raise FileNotFoundError(f"Missing episode: {episode_dir}")
+    if not example_dir.is_dir():
+        raise FileNotFoundError(f"Missing example: {example_dir}")
 
     samples = sorted(
-        path for path in episode_dir.iterdir()
+        path for path in example_dir.iterdir()
         if path.is_dir() and path.name.startswith("sample_")
     )
     if len(samples) != 2:
-        raise RuntimeError(f"Expected the two samples in {episode_dir}, found {len(samples)}")
+        raise RuntimeError(f"Expected the two samples in {example_dir}, found {len(samples)}")
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     print(f"Device: {device}")
     print(f"Weights: {weights_path}")
-    print(f"Episode: {episode_dir} ({len(samples)} samples)")
+    print(f"Example: {example_dir} ({len(samples)} samples)")
 
     model = CVAE(
         hidden_dim=32,
@@ -411,7 +419,7 @@ def main():
         if endpoint_std.max() <= 0:
             raise AssertionError(f"All trajectories collapsed for {sample_dir.name}")
 
-        output_path = output_dir / f"{EPISODE_NAME}_{sample_dir.name}_predictions.png"
+        output_path = output_dir / f"{sample_dir.name}_predictions.png"
         save_prediction_plot(image, trajectory, output_path, sample_dir.name)
 
         print(

@@ -8,7 +8,7 @@ The repository contains:
 
 - the model definition,
 - the trained checkpoint,
-- two samples from `episode_2131`,
+- two samples from the `example/` folder,
 - a `main()` test that runs both samples and saves prediction plots,
 - a Docker environment with every runtime dependency.
 
@@ -42,12 +42,12 @@ git clone https://github.com/giovannilucente/e2e_compact.git cvae-inference
 cd cvae-inference
 ```
 
-Before building, confirm that the weights and episode samples are present:
+Before building, confirm that the weights and example samples are present:
 
 ```bash
-ls -lh results/CVAE_traj_reconstruction_kld/best_model.pt
-ls episode_2131/sample_0000/front_left.png
-ls episode_2131/sample_0100/front_left.png
+ls -lh weights/best_model.pt
+ls example/sample_0000/front_left.png
+ls example/sample_0100/front_left.png
 ```
 
 Both sample directories and the checkpoint are required by the test.
@@ -65,10 +65,10 @@ The first build downloads the PyTorch CUDA runtime image and installs the few ad
 Create a host directory for the output plots, then run the container:
 
 ```bash
-mkdir -p inference_results
+mkdir -p plots
 
 docker run --rm --gpus all \
-  -v "$PWD/inference_results:/app/inference_results" \
+  -v "$PWD/plots:/app/plots" \
   cvae-inference:latest
 ```
 
@@ -76,7 +76,7 @@ docker run --rm --gpus all \
 
 ```bash
 docker run --rm \
-  -v "$PWD/inference_results:/app/inference_results" \
+  -v "$PWD/plots:/app/plots" \
   cvae-inference:latest
 ```
 
@@ -94,11 +94,11 @@ The container prints one line per sample and then `Test passed`:
 
 ```text
 Device: cuda
-Weights: /app/results/CVAE_traj_reconstruction_kld/best_model.pt
-Episode: /app/episode_2131 (2 samples)
-[sample_0000] predicted (64, 30, 2) | endpoint: x=1.61±0.02 m, y=-0.02±0.02 m | plot: /app/inference_results/episode_2131_sample_0000_predictions.png
-[sample_0100] predicted (64, 30, 2) | endpoint: x=19.03±0.01 m, y=0.70±0.01 m | plot: /app/inference_results/episode_2131_sample_0100_predictions.png
-Test passed. Plots saved to /app/inference_results
+Weights: /app/weights/best_model.pt
+Example: /app/example (2 samples)
+[sample_0000] predicted (64, 30, 2) | endpoint: x=1.61±0.02 m, y=-0.02±0.02 m | plot: /app/plots/sample_0000_predictions.png
+[sample_0100] predicted (64, 30, 2) | endpoint: x=19.03±0.01 m, y=0.70±0.01 m | plot: /app/plots/sample_0100_predictions.png
+Test passed. Plots saved to /app/plots
 ```
 
 Exact endpoint values can differ slightly with hardware, PyTorch version, and floating-point behavior. The command exits non-zero if any check fails.
@@ -106,12 +106,12 @@ Exact endpoint values can differ slightly with hardware, PyTorch version, and fl
 Two plots are written to the mounted host directory:
 
 ```text
-inference_results/
-├── episode_2131_sample_0000_predictions.png
-└── episode_2131_sample_0100_predictions.png
+plots/
+├── sample_0000_predictions.png
+└── sample_0100_predictions.png
 ```
 
-Each plot shows the front-camera image on the left and the 64 sampled future trajectories on the right.
+Each plot shows the front-camera image on the left and the 64 sampled future trajectories on the right. Both axes use the same scale, so 1 m forward and 1 m laterally occupy the same distance.
 
 ---
 
@@ -121,11 +121,11 @@ These are the plots produced by the test for the two samples.
 
 **`sample_0000` — nearly stopped scene:**
 
-![sample_0000 predicted trajectories](inference_results/episode_2131_sample_0000_predictions.png)
+![sample_0000 predicted trajectories](plots/sample_0000_predictions.png)
 
 **`sample_0100` — moving scene:**
 
-![sample_0100 predicted trajectories](inference_results/episode_2131_sample_0100_predictions.png)
+![sample_0100 predicted trajectories](plots/sample_0100_predictions.png)
 
 ---
 
@@ -145,7 +145,7 @@ For each of the two samples, `models/CVAE.py`:
    - the sampled endpoints have non-zero spread.
 7. Saves a two-panel PNG with the camera image and the trajectories.
 
-The camera image is the only per-sample input used by inference. The other files in each sample directory (`action.json`, `map.png`, waypoint files, other cameras) are left in place because they are part of the original episode data, but they are not read by this test.
+The camera image is the only per-sample input used by inference. The other files in each sample directory (`action.json`, `map.png`, waypoint files, other cameras) are left in place because they are part of the original data, but they are not read by this test.
 
 The black line in the right-hand plot is the mean of the 64 samples. The red star is the vehicle origin. Axes are in meters: `x` forward, `y` left.
 
@@ -166,7 +166,7 @@ The black line in the right-hand plot is the mean of the 64 samples. The red sta
 | `img_size` | 256 |
 | `pretrained` | `False` |
 | Delta scale | 10.0 |
-| Weights | `results/CVAE_traj_reconstruction_kld/best_model.pt` (~43 MB) |
+| Weights | `weights/best_model.pt` (~43 MB) |
 
 Architecture outline:
 
@@ -189,10 +189,9 @@ cvae-inference/
 ├── README.md
 ├── models/
 │   └── CVAE.py
-├── results/
-│   └── CVAE_traj_reconstruction_kld/
-│       └── best_model.pt
-├── episode_2131/
+├── weights/
+│   └── best_model.pt
+├── example/
 │   ├── sample_0000/
 │   │   ├── front_left.png
 │   │   ├── action.json
@@ -202,12 +201,12 @@ cvae-inference/
 │   │   └── ... other camera images
 │   └── sample_0100/
 │       └── ... same structure
-└── inference_results/          # created by the test
-    ├── episode_2131_sample_0000_predictions.png
-    └── episode_2131_sample_0100_predictions.png
+└── plots/          # created by the test
+    ├── sample_0000_predictions.png
+    └── sample_0100_predictions.png
 ```
 
-`inference_results/` is a host-side output directory. It is mounted into the container and is excluded from the Docker build context.
+`plots/` is a host-side output directory. It is mounted into the container and is excluded from the Docker build context.
 
 ---
 
@@ -222,13 +221,13 @@ cvae-inference/
   - `matplotlib==3.11.2`
 - Copied into the image:
   - `models/`
-  - `results/`
-  - `episode_2131/`
+  - `weights/`
+  - `example/`
 - Working directory: `/app`
 - Default user: UID/GID `1000:1000`
 - Matplotlib uses the non-interactive `Agg` backend, so no display is required.
 
-Only the inference assets are copied. Training data, Git metadata, the `.venv`, and previous inference outputs are not part of the image.
+Only the inference assets are copied. Training data, Git metadata, the `.venv`, and previous prediction plots are not part of the image.
 
 ---
 
@@ -253,11 +252,11 @@ If the second command fails, fix the NVIDIA Container Toolkit setup. Alternative
 
 ### Permission denied when writing plots
 
-The image runs as UID/GID `1000:1000`. If your host user has a different UID/GID, the mounted `inference_results` directory may not be writable. Either make it writable:
+The image runs as UID/GID `1000:1000`. If your host user has a different UID/GID, the mounted `plots` directory may not be writable. Either make it writable:
 
 ```bash
-mkdir -p inference_results
-chmod 777 inference_results
+mkdir -p plots
+chmod 777 plots
 ```
 
 or run the container as your own user (the mounted directory must be writable by that user):
@@ -267,7 +266,7 @@ docker run --rm --gpus all \
   --user "$(id -u):$(id -g)" \
   -e HOME=/tmp \
   -e MPLCONFIGDIR="/tmp/matplotlib-$(id -u)" \
-  -v "$PWD/inference_results:/app/inference_results" \
+  -v "$PWD/plots:/app/plots" \
   cvae-inference:latest
 ```
 
@@ -285,7 +284,7 @@ Run the container without `--rm` to keep it, then inspect the logs and files:
 
 ```bash
 docker run --name cvae-inference-test --gpus all \
-  -v "$PWD/inference_results:/app/inference_results" \
+  -v "$PWD/plots:/app/plots" \
   cvae-inference:latest
 
 docker logs cvae-inference-test
