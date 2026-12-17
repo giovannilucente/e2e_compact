@@ -38,11 +38,9 @@ Clone the repository using its Git URL and put it in a local directory named
 `cvae-inference`:
 
 ```bash
-git clone <repository-url> cvae-inference
+git clone https://github.com/giovannilucente/e2e_compact.git cvae-inference
 cd cvae-inference
 ```
-
-Replace `<repository-url>` with the repository's HTTPS or SSH clone URL.
 
 Before building, confirm that the weights and episode samples are present:
 
@@ -114,6 +112,20 @@ inference_results/
 ```
 
 Each plot shows the front-camera image on the left and the 64 sampled future trajectories on the right.
+
+---
+
+## Example predictions
+
+These are the plots produced by the test for the two samples.
+
+**`sample_0000` — nearly stopped scene:**
+
+![sample_0000 predicted trajectories](inference_results/episode_2131_sample_0000_predictions.png)
+
+**`sample_0100` — moving scene:**
+
+![sample_0100 predicted trajectories](inference_results/episode_2131_sample_0100_predictions.png)
 
 ---
 
