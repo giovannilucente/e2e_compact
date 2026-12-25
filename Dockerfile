@@ -17,10 +17,13 @@ WORKDIR /app
 COPY requirements.txt /app/requirements.txt
 RUN python -m pip install --no-cache-dir --break-system-packages -r /app/requirements.txt
 
-# Only the files needed by the inference test are copied into the image.
+# Inference assets plus the training stack. Training data is not copied;
+# mount it at run time.
 COPY models /app/models
 COPY weights /app/weights
 COPY example /app/example
+COPY dataset.py /app/dataset.py
+COPY train.py /app/train.py
 
 RUN mkdir -p /app/plots /tmp/matplotlib && \
     chown -R 1000:1000 /app /tmp/matplotlib

@@ -1,18 +1,19 @@
-# End-to-end CVAE — single-frame inference
+# End-to-end trajectory prediction — single-frame inference and training
 
-Minimal, inference-only repository for an end-to-end trajectory prediction model.
+Minimal repository for an end-to-end trajectory prediction model.
 
-The model is a conditional variational autoencoder (CVAE) that receives **one front-camera image only**. It does not use navigation commands, waypoints, maps, vehicle state, or a history of past trajectories. At generation time the image is the sole conditioning input.
+The inference model is a conditional variational autoencoder (CVAE) that receives **one front-camera image only**. It does not use navigation commands, waypoints, maps, vehicle state, or a history of past trajectories. At generation time the image is the sole conditioning input.
 
 The repository contains:
 
-- the model definition,
-- the trained checkpoint,
+- the CVAE model definition and the trained checkpoint,
+- a deterministic `Driver` model (`models/driver.py`) with the same single-frame input and trajectory output,
+- a training script (`train.py`) for the `Driver` model,
 - two samples from the `example/` folder,
-- a `main()` test that runs both samples and saves prediction plots,
+- a `main()` test that runs both CVAE samples and saves prediction plots,
 - a Docker environment with every runtime dependency.
 
-There is no training code in this repository.
+Training code is in `train.py`; the container's default command remains the inference test.
 
 ---
 
@@ -151,6 +152,38 @@ The black line in the right-hand plot is the mean of the 64 samples. The red sta
 
 ---
 
+## Training
+
+`train.py` trains the deterministic `Driver` model (`models/driver.py`) on `DatasetE2E` (`dataset.py`) with an L1 loss. The current front-camera frame is the only model input, and the target is the dataset's normalized per-step displacement (`metres / 10`). The model's output uses the same convention.
+
+`dataset.py` needs `tqdm`, which is installed from `requirements.txt`. The dataset itself is not part of the image; mount it when training.
+
+On the host:
+
+```bash
+python train.py --data-root /path/to/training_dataset --epochs 50 --batch-size 16
+```
+
+In the container, mount the dataset read-only and a writable checkpoint directory (the container user is UID 1000):
+
+```bash
+docker run --rm --gpus all \
+  -v /path/to/training_dataset:/data:ro \
+  -v "$PWD/weights:/app/weights" \
+  cvae-inference:latest \
+  python train.py --data-root /data --epochs 50
+```
+
+Add `--no-pretrained` to avoid downloading ImageNet weights. The best checkpoint is written to `weights/driver.pt`; it stores the model state dict and the `model_kwargs` needed to rebuild the model.
+
+The self-contained model test needs neither the dataset nor the checkpoint:
+
+```bash
+docker run --rm cvae-inference:latest python models/driver.py
+```
+
+---
+
 ## Model and checkpoint
 
 | Item | Value |
@@ -204,10 +237,14 @@ cvae-inference/
 ├── .dockerignore
 ├── LICENSE
 ├── README.md
+├── dataset.py
+├── train.py
 ├── models/
-│   └── CVAE.py
+│   ├── CVAE.py
+│   └── driver.py
 ├── weights/
-│   └── best_model.pt
+│   ├── best_model.pt
+│   └── driver.pt        # created by train.py
 ├── example/
 │   ├── sample_0000/
 │   │   ├── front_left.png
@@ -236,15 +273,18 @@ cvae-inference/
   - `numpy==2.5.5`
   - `pillow==13.0.0`
   - `matplotlib==3.11.2`
+  - `tqdm==4.67.3`
 - Copied into the image:
-  - `models/`
+  - `models/` (`CVAE.py` and `driver.py`)
   - `weights/`
   - `example/`
+  - `dataset.py`
+  - `train.py`
 - Working directory: `/app`
 - Default user: UID/GID `1000:1000`
 - Matplotlib uses the non-interactive `Agg` backend, so no display is required.
 
-Only the inference assets are copied. Training data, Git metadata, the `.venv`, and previous prediction plots are not part of the image.
+The inference assets and the training scripts are copied. Training data, Git metadata, the `.venv`, and previous prediction plots are not part of the image.
 
 ---
 
