@@ -1,0 +1,11 @@
+# Tesla V100 (compute capability 7.0 / sm_70).
+# torch 2.11 wheels are built for sm_75 and newer and have no sm_70 kernels,
+# so a convolution fails with "GET was unable to find an engine to execute
+# this computation". torch 2.7.1 still ships sm_70 (same for 2.8.0 if you
+# prefer CUDA 12.8). Driver 570.133.20 supports both CUDA 12.6 and 12.8.
+torch==2.7.1
+torchvision==0.22.1
+numpy==2.5.5
+pillow==13.0.0
+matplotlib==3.11.2
+tqdm==4.67.3

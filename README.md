@@ -176,6 +176,34 @@ docker run --rm --gpus all \
 
 Add `--no-pretrained` to avoid downloading ImageNet weights. The best checkpoint is written to `weights/driver.pt`; it stores the model state dict and the `model_kwargs` needed to rebuild the model.
 
+### Tesla V100 (sm_70)
+
+The default `torch==2.11.0` wheel has no `sm_70` kernels, so on a V100 the first convolution fails with `GET was unable to find an engine to execute this computation`. The driver is not the problem: the R570 branch supports both CUDA 12.6 and 12.8. Use the older pins in `requirements-v100.txt` instead:
+
+```bash
+docker build \
+  --build-arg BASE_IMAGE=pytorch/pytorch:2.7.1-cuda12.6-cudnn9-runtime \
+  --build-arg REQUIREMENTS=requirements-v100.txt \
+  -t cvae-inference:v100 .
+```
+
+Then use `cvae-inference:v100` in place of `cvae-inference:latest` in the commands above. For a host venv:
+
+```bash
+python -m venv .venv-v100
+. .venv-v100/bin/activate
+pip install torch==2.7.1 torchvision==0.22.1 --index-url https://download.pytorch.org/whl/cu126
+pip install -r requirements-v100.txt
+```
+
+Verify that the build includes `sm_70` before training:
+
+```bash
+python -c "import torch; print(torch.__version__, torch.cuda.get_device_capability(), torch._C._cuda_getArchFlags())"
+```
+
+`torch 2.8.0+cu128` also still includes `sm_70` if you prefer to stay on CUDA 12.8.
+
 The self-contained model test needs neither the dataset nor the checkpoint:
 
 ```bash
