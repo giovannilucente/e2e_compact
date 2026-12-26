@@ -176,34 +176,6 @@ docker run --rm --gpus all \
 
 Add `--no-pretrained` to avoid downloading ImageNet weights. The best checkpoint is written to `weights/driver.pt`; it stores the model state dict and the `model_kwargs` needed to rebuild the model.
 
-### Tesla V100 (sm_70)
-
-The default `torch==2.11.0` wheel has no `sm_70` kernels, so on a V100 the first convolution fails with `GET was unable to find an engine to execute this computation`. The driver is not the problem: the R570 branch supports both CUDA 12.6 and 12.8. Use the older pins in `requirements-v100.txt` instead:
-
-```bash
-docker build \
-  --build-arg BASE_IMAGE=pytorch/pytorch:2.7.1-cuda12.6-cudnn9-runtime \
-  --build-arg REQUIREMENTS=requirements-v100.txt \
-  -t cvae-inference:v100 .
-```
-
-Then use `cvae-inference:v100` in place of `cvae-inference:latest` in the commands above. For a host venv:
-
-```bash
-python -m venv .venv-v100
-. .venv-v100/bin/activate
-pip install torch==2.7.1 torchvision==0.22.1 --index-url https://download.pytorch.org/whl/cu126
-pip install -r requirements-v100.txt
-```
-
-Verify that the build includes `sm_70` before training:
-
-```bash
-python -c "import torch; print(torch.__version__, torch.cuda.get_device_capability(), torch._C._cuda_getArchFlags())"
-```
-
-`torch 2.8.0+cu128` also still includes `sm_70` if you prefer to stay on CUDA 12.8.
-
 The self-contained model test needs neither the dataset nor the checkpoint:
 
 ```bash
@@ -294,14 +266,15 @@ cvae-inference/
 
 ## Docker image contents
 
-- Base: `pytorch/pytorch:2.11.0-cuda12.8-cudnn9-runtime`
+- Base: `pytorch/pytorch:2.7.1-cuda12.6-cudnn9-runtime`
 - Installed from `requirements.txt`:
-  - `torch==2.11.0`
-  - `torchvision==0.26.0`
+  - `torch==2.7.1`
+  - `torchvision==0.22.1`
   - `numpy==2.5.5`
   - `pillow==13.0.0`
   - `matplotlib==3.11.2`
   - `tqdm==4.67.3`
+- `torch 2.7.1` is pinned because it still provides `sm_70` kernels for the Tesla V100; it also runs on sm_75+ GPUs.
 - Copied into the image:
   - `models/` (`CVAE.py` and `driver.py`)
   - `weights/`
@@ -330,7 +303,7 @@ the NVIDIA Container Toolkit is not installed or Docker was not restarted after 
 
 ```bash
 nvidia-smi
-docker run --rm --gpus all pytorch/pytorch:2.11.0-cuda12.8-cudnn9-runtime nvidia-smi
+docker run --rm --gpus all pytorch/pytorch:2.7.1-cuda12.6-cudnn9-runtime nvidia-smi
 ```
 
 If the second command fails, fix the NVIDIA Container Toolkit setup. Alternatively, omit `--gpus all` and run on CPU.

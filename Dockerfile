@@ -1,9 +1,6 @@
-# Default build targets sm_75+ (Turing and newer). For Tesla V100 (sm_70),
-# build with the args shown in the README:
-#   --build-arg BASE_IMAGE=pytorch/pytorch:2.7.1-cuda12.6-cudnn9-runtime
-#   --build-arg REQUIREMENTS=requirements-v100.txt
-ARG BASE_IMAGE=pytorch/pytorch:2.11.0-cuda12.8-cudnn9-runtime
-FROM ${BASE_IMAGE}
+# torch 2.7.1 (CUDA 12.6) ships sm_70 kernels for the Tesla V100; the 2.11
+# wheels are built for sm_75+ only.
+FROM pytorch/pytorch:2.7.1-cuda12.6-cudnn9-runtime
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -16,12 +13,11 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app
 
 # Install Python dependencies. torch/torchvision are already supplied by the
-# base image with CUDA support; pip keeps them because the +cuXXX local version
-# still satisfies the ==x.y.z requirement. The base image uses an externally
+# base image with CUDA support; pip keeps them because the +cu126 local version
+# still satisfies the ==2.7.1 requirement. The base image uses an externally
 # managed Python (PEP 668), so --break-system-packages is required for the
 # remaining packages.
-ARG REQUIREMENTS=requirements.txt
-COPY ${REQUIREMENTS} /app/requirements.txt
+COPY requirements.txt /app/requirements.txt
 RUN python -m pip install --no-cache-dir --break-system-packages -r /app/requirements.txt
 
 # Inference assets plus the training stack. Training data is not copied;
