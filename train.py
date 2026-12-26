@@ -9,6 +9,7 @@ import argparse
 import os
 import random
 from pathlib import Path
+from tqdm import tqdm
 
 import numpy as np
 import torch
@@ -22,7 +23,7 @@ from models.driver import Driver
 _REPO_ROOT = Path(__file__).resolve().parent
 DEFAULT_DATA_ROOT = os.environ.get(
     "E2E_DATA_ROOT",
-    str((_REPO_ROOT / "../../../../mnt/nfs-share/AI_Datasets/_unzipped/L2D/training_dataset").resolve()),
+    str((_REPO_ROOT / "../mnt/nfs-share/AI_Datasets/_unzipped/L2D/training_dataset").resolve()),
 )
 
 
@@ -50,7 +51,7 @@ def parse_args():
     # Dataset / model configuration. These must match at training time.
     parser.add_argument("--image-size", type=int, default=256)
     parser.add_argument("--traj-len", type=int, default=30)
-    parser.add_argument("--scale", type=float, default=10.0)
+    parser.add_argument("--scale", type=float, default=1.0)
     parser.add_argument("--history", type=int, default=1,
                         help="dataset history; only the current frame is used")
 
@@ -124,7 +125,14 @@ def train_one_epoch(model, loader, optimizer, device, epoch, log_every):
     model.train()
     total_abs, total_elems = 0.0, 0
 
-    for step, batch in enumerate(loader, 1):
+    progress_bar = tqdm(
+        loader,
+        desc=f"Epoch {epoch}",
+        leave=True,
+        dynamic_ncols=True,
+    )
+
+    for step, batch in enumerate(progress_bar, 1):
         images = front_frame(batch, device)
         targets = batch["trajectory"].to(device, non_blocking=True)
 
@@ -139,8 +147,13 @@ def train_one_epoch(model, loader, optimizer, device, epoch, log_every):
         total_abs += abs_error.detach().sum().item()
         total_elems += abs_error.numel()
 
-        if log_every and step % log_every == 0:
-            print(f"  epoch {epoch} step {step}/{len(loader)} loss={loss.item():.5f}")
+        # Running average L1 loss across all processed elements
+        avg_loss = total_abs / max(total_elems, 1)
+
+        progress_bar.set_postfix(
+            loss=f"{loss.item():.5f}",
+            avg_loss=f"{avg_loss:.5f}"
+        )
 
     return total_abs / max(total_elems, 1)
 
