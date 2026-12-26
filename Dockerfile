@@ -2,6 +2,12 @@
 # wheels are built for sm_75+ only.
 FROM pytorch/pytorch:2.7.1-cuda12.6-cudnn9-runtime
 
+# Proxy for builds on a locked-down network. Docker forwards these from the
+# build environment; no value is baked into the image.
+ARG HTTP_PROXY
+ARG HTTPS_PROXY
+ARG NO_PROXY
+
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
@@ -20,16 +26,13 @@ WORKDIR /app
 COPY requirements.txt /app/requirements.txt
 RUN python -m pip install --no-cache-dir --break-system-packages -r /app/requirements.txt
 
-# Inference assets plus the training stack. Training data is not copied;
-# mount it at run time.
-COPY models /app/models
-COPY weights /app/weights
-COPY example /app/example
-COPY dataset.py /app/dataset.py
-COPY train.py /app/train.py
+# Only the environment is baked into the image. The repository is bind-mounted
+# at /app at run time, so edits on the host are visible in the container without
+# rebuilding:
+#
+#   docker run --rm --gpus all -v "$PWD:/app" cvae-inference:latest
 
-RUN mkdir -p /app/plots /tmp/matplotlib && \
-    chown -R 1000:1000 /app /tmp/matplotlib
+RUN mkdir -p /tmp/matplotlib && chown 1000:1000 /tmp/matplotlib
 USER 1000:1000
 
 CMD ["python", "models/CVAE.py"]

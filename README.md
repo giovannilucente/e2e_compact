@@ -61,15 +61,26 @@ docker build -t cvae-inference:latest .
 
 The first build downloads the PyTorch CUDA runtime image and installs the few additional Python packages. Later builds are cached and much faster.
 
+The image contains the environment only; the repository is not copied into it. The source is bind-mounted at `/app` at run time, so edits on the host are visible in the container immediately and no rebuild is needed.
+
+If the machine is behind a proxy, pass it to the build. Docker forwards `HTTP_PROXY` and `HTTPS_PROXY` from your shell environment; otherwise use the `--build-arg` form:
+
+```bash
+docker build \
+  --build-arg HTTP_PROXY=http://proxy:3128 \
+  --build-arg HTTPS_PROXY=http://proxy:3128 \
+  -t cvae-inference:latest .
+```
+
 ### 3. Run the inference test
 
-Create a host directory for the output plots, then run the container:
+Mount the repository at `/app`, the image's working directory, and run the container:
 
 ```bash
 mkdir -p plots
 
 docker run --rm --gpus all \
-  -v "$PWD/plots:/app/plots" \
+  -v "$PWD:/app" \
   cvae-inference:latest
 ```
 
@@ -77,7 +88,7 @@ docker run --rm --gpus all \
 
 ```bash
 docker run --rm \
-  -v "$PWD/plots:/app/plots" \
+  -v "$PWD:/app" \
   cvae-inference:latest
 ```
 
@@ -87,7 +98,15 @@ The image's default command is:
 python models/CVAE.py
 ```
 
-so no command needs to be passed to `docker run`.
+so no command needs to be passed to `docker run`. The plots are written to the mounted `plots/` directory on the host.
+
+For an interactive shell, add `-it` and pass `bash`:
+
+```bash
+docker run --rm -it --gpus all \
+  -v "$PWD:/app" \
+  cvae-inference:latest bash
+```
 
 ### 4. Check the result
 
@@ -164,22 +183,24 @@ On the host:
 python train.py --data-root /path/to/training_dataset --epochs 50 --batch-size 16
 ```
 
-In the container, mount the dataset read-only and a writable checkpoint directory (the container user is UID 1000):
+In the container, mount the repository (so the code and `weights/` are the host's) and the dataset read-only:
 
 ```bash
 docker run --rm --gpus all \
+  -v "$PWD:/app" \
   -v /path/to/training_dataset:/data:ro \
-  -v "$PWD/weights:/app/weights" \
   cvae-inference:latest \
   python train.py --data-root /data --epochs 50
 ```
+
+The checkpoint is written to the host's `weights/driver.pt`. The container user is UID 1000, so the host directory must be writable by that user (see Troubleshooting).
 
 Add `--no-pretrained` to avoid downloading ImageNet weights. The best checkpoint is written to `weights/driver.pt`; it stores the model state dict and the `model_kwargs` needed to rebuild the model.
 
 The self-contained model test needs neither the dataset nor the checkpoint:
 
 ```bash
-docker run --rm cvae-inference:latest python models/driver.py
+docker run --rm -v "$PWD:/app" cvae-inference:latest python models/driver.py
 ```
 
 ---
@@ -260,7 +281,7 @@ cvae-inference/
     └── sample_0100_predictions.png
 ```
 
-`plots/` is a host-side output directory. It is mounted into the container and is excluded from the Docker build context.
+`plots/` is a host-side output directory. Because the repository is mounted at `/app`, the plots are written here directly. The directory is excluded from the Docker build context.
 
 ---
 
@@ -270,22 +291,20 @@ cvae-inference/
 - Installed from `requirements.txt`:
   - `torch==2.7.1`
   - `torchvision==0.22.1`
-  - `numpy==2.5.5`
+  - `numpy==2.2.6`
   - `pillow==13.0.0`
   - `matplotlib==3.11.2`
   - `tqdm==4.67.3`
 - `torch 2.7.1` is pinned because it still provides `sm_70` kernels for the Tesla V100; it also runs on sm_75+ GPUs.
 - Copied into the image:
-  - `models/` (`CVAE.py` and `driver.py`)
-  - `weights/`
-  - `example/`
-  - `dataset.py`
-  - `train.py`
+  - `requirements.txt` (used at build time)
+- Not copied: the source tree, weights, examples, and data. The repository is bind-mounted at `/app` at run time, so the image stays small and host edits apply immediately.
 - Working directory: `/app`
 - Default user: UID/GID `1000:1000`
 - Matplotlib uses the non-interactive `Agg` backend, so no display is required.
+- Proxy settings are accepted as build arguments and are not stored in the image.
 
-The inference assets and the training scripts are copied. Training data, Git metadata, the `.venv`, and previous prediction plots are not part of the image.
+Mount the repository at `/app`, and the training data wherever you keep it. Nothing from the working tree is baked in.
 
 ---
 
@@ -308,13 +327,13 @@ docker run --rm --gpus all pytorch/pytorch:2.7.1-cuda12.6-cudnn9-runtime nvidia-
 
 If the second command fails, fix the NVIDIA Container Toolkit setup. Alternatively, omit `--gpus all` and run on CPU.
 
-### Permission denied when writing plots
+### Permission denied when writing plots or checkpoints
 
-The image runs as UID/GID `1000:1000`. If your host user has a different UID/GID, the mounted `plots` directory may not be writable. Either make it writable:
+The image runs as UID/GID `1000:1000`. If your host user has a different UID/GID, the container cannot write into the mounted repository. Either make the output directories writable:
 
 ```bash
-mkdir -p plots
-chmod 777 plots
+mkdir -p plots weights
+chmod 777 plots weights
 ```
 
 or run the container as your own user (the mounted directory must be writable by that user):
@@ -324,13 +343,13 @@ docker run --rm --gpus all \
   --user "$(id -u):$(id -g)" \
   -e HOME=/tmp \
   -e MPLCONFIGDIR="/tmp/matplotlib-$(id -u)" \
-  -v "$PWD/plots:/app/plots" \
+  -v "$PWD:/app" \
   cvae-inference:latest
 ```
 
 ### Missing weights or episode
 
-The test raises `FileNotFoundError` if the checkpoint or one of the two sample directories is missing. Confirm the paths shown in the Quick start section. These assets must be present in the cloned working tree before the image is built.
+The test raises `FileNotFoundError` if the checkpoint or one of the two sample directories is missing. Confirm the paths shown in the Quick start section. These assets must be present in the mounted repository. The same error for `models/CVAE.py` itself means the repository was not mounted at `/app` (the `-v "$PWD:/app"` flag is missing).
 
 ### The build is slow
 
@@ -342,7 +361,7 @@ Run the container without `--rm` to keep it, then inspect the logs and files:
 
 ```bash
 docker run --name cvae-inference-test --gpus all \
-  -v "$PWD/plots:/app/plots" \
+  -v "$PWD:/app" \
   cvae-inference:latest
 
 docker logs cvae-inference-test
@@ -353,7 +372,7 @@ docker rm cvae-inference-test
 
 ## Notes and limitations
 
-- This is an inference-only snapshot. The checkpoint was selected for trajectory reconstruction, and the repository does not include the training pipeline or dataset.
+- The released checkpoint was selected for trajectory reconstruction; the dataset used to reproduce it is not included.
 - The 64 trajectories from this checkpoint have low diversity: the sampled endpoints are very close to each other. The plots therefore show a tight bundle around the mean rather than a clearly multimodal distribution. The image-conditioned mean speed still differs strongly between the two samples (a nearly stopped scene versus a moving scene).
 - Predictions are in the vehicle frame at the current frame: `x` forward, `y` left, in meters, over 30 future steps.
 - The model expects the same preprocessing used during training: shorter side resized to 256, then center-padded or center-cropped to 256×256.
