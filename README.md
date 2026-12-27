@@ -8,11 +8,12 @@ The repository contains:
 
 - the `Driver` model definition (`models/driver.py`) and the trained checkpoint (`weights/driver.pt`),
 - a training script (`train.py`) that produces the checkpoint with an L1 loss,
+- a Waymo fine-tuning pipeline: `dataset_waymo.py` and `train_waymo.py`,
 - three samples from the `example/` folder,
-- a `main()` test that runs both samples through the model and saves prediction plots,
+- a `main()` test that runs every sample through the model and saves prediction plots,
 - a Docker environment with every runtime dependency.
 
-Training code is in `train.py`; the container's default command is the inference test.
+Training code is in `train.py` (from scratch) and `train_waymo.py` (fine-tuning); the container's default command is the inference test.
 
 ---
 
@@ -210,6 +211,60 @@ To rerun the inference test in the container explicitly:
 docker run --rm -v "$PWD:/app" driver-inference:latest python models/driver.py
 ```
 
+### Waymo fine-tuning
+
+`train_waymo.py` fine-tunes the pretrained `weights/driver.pt` on the Waymo dataset (`dataset_waymo.py`) with the same L1 loss. The architecture, prediction horizon (`input_len`), and target scale are read from the checkpoint, so the fine-tuned model is saved in the same format and can be tested with `models/driver.py`.
+
+Waymo scenes follow this layout:
+
+```text
+waymoE2E/
+├── training_000/
+│   └── scene_000/
+│       ├── cameras/
+│       │   ├── FRONT.jpg
+│       │   └── ... (FRONT_LEFT, ..., REAR_RIGHT)
+│       ├── past_trajectory.npy
+│       ├── future_trajectory.npy
+│       └── metadata.json        # optional
+└── val_000/
+    └── scene_000/...
+```
+
+The loader uses the official `training_*` and `val_*` splits. Only the `FRONT` camera is read (`--camera` selects another one); trajectories are in metres and are converted to per-step deltas divided by the checkpoint's scale (`1.0`). Trajectories shorter than the 30-step horizon are padded by repeating the last displacement (constant-velocity extrapolation), and longer ones are truncated.
+
+On the host:
+
+```bash
+python train_waymo.py \
+  --data-root /path/to/waymoE2E \
+  --init weights/driver.pt \
+  --output weights/driver_waymo.pt \
+  --epochs 10 --batch-size 8 --lr 1e-4
+```
+
+The defaults are set up for fine-tuning: 10 epochs, batch size 8, learning rate `1e-4`, and the official `training`/`val` splits. `--max-samples` limits each split for quick experiments, and `--val-split ""` disables validation. The best validation checkpoint is written to `weights/driver_waymo.pt`. Set `WAYMO_DATA_ROOT` instead of `--data-root` if the dataset location is fixed.
+
+In the container, mount the repository and the dataset read-only:
+
+```bash
+docker run --rm --gpus all \
+  -v "$PWD:/app" \
+  -v /path/to/waymoE2E:/data:ro \
+  driver-inference:latest \
+  python train_waymo.py --data-root /data --epochs 10
+```
+
+Test the fine-tuned checkpoint on the example frames, keeping the pretrained plots untouched:
+
+```bash
+python models/driver.py \
+  --weights weights/driver_waymo.pt \
+  --output-dir plots/waymo
+```
+
+`--weights` and `--output-dir` also work in the container, e.g. `docker run --rm -v "$PWD:/app" driver-inference:latest python models/driver.py --weights weights/driver_waymo.pt --output-dir plots/waymo`.
+
 ---
 
 ## Model and checkpoint
@@ -267,7 +322,9 @@ driver-inference/
 ├── LICENSE
 ├── README.md
 ├── dataset.py
+├── dataset_waymo.py
 ├── train.py
+├── train_waymo.py
 ├── models/
 │   └── driver.py
 ├── weights/
@@ -379,7 +436,7 @@ docker rm driver-inference-test
 - The model is deterministic: it predicts a single trajectory, so there is no multimodal sampling and the same input always produces the same output. The predicted speed still differs strongly across the samples (a nearly stopped scene, an urban cruise at about 16 km/h, and a fast bend at about 40 km/h).
 - Predictions are in the vehicle frame at the current frame: `x` forward, `y` left, in meters, over 30 future steps.
 - The model expects the same preprocessing used during training: shorter side resized to 256, then center-cropped to 256×256. Example images are 464×256, so the crop removes 104 pixels from each side and keeps the central 78° of the horizontal field of view.
-- The dataset used to train the shipped checkpoint is not included.
+- The dataset used to train the shipped checkpoint is not included, nor is the Waymo dataset used for fine-tuning. `dataset_waymo.py` expects the layout documented in the fine-tuning section.
 
 ---
 

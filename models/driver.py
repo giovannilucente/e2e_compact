@@ -202,18 +202,30 @@ def save_prediction_plot(image, trajectory, output_path, sample_name):
 
 
 def main():
-    """Run the trained Driver model on the example front-camera images.
+    """Run a trained Driver model on the example front-camera images.
 
-    Loads ``weights/driver.pt``, predicts one trajectory per sample, verifies
-    the output, and saves a plot per sample under ``plots/``.
+    Loads ``weights/driver.pt`` by default, predicts one trajectory per
+    sample, verifies the output, and saves a plot per sample under
+    ``plots/``. Pass ``--weights`` to test a different checkpoint, e.g. the
+    Waymo fine-tuned ``weights/driver_waymo.pt``.
     """
+    import argparse
     from pathlib import Path
     from PIL import Image
 
     root = Path(__file__).resolve().parents[1]
-    weights_path = root / "weights" / "driver.pt"
-    example_dir = root / "example"
-    output_dir = root / "plots"
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--weights", default=str(root / "weights" / "driver.pt"),
+                        help="Driver checkpoint to test")
+    parser.add_argument("--examples", default=str(root / "example"),
+                        help="directory containing sample_*/front_left.png")
+    parser.add_argument("--output-dir", default=str(root / "plots"),
+                        help="directory for the prediction plots")
+    args = parser.parse_args()
+
+    weights_path = Path(args.weights)
+    example_dir = Path(args.examples)
+    output_dir = Path(args.output_dir)
 
     if not weights_path.is_file():
         raise FileNotFoundError(f"Missing weights: {weights_path}")
