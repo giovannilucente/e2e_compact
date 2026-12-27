@@ -30,9 +30,9 @@ RUN python -m pip install --no-cache-dir --break-system-packages -r /app/require
 # at /app at run time, so edits on the host are visible in the container without
 # rebuilding:
 #
-#   docker run --rm --gpus all -v "$PWD:/app" cvae-inference:latest
+#   docker run --rm --gpus all -v "$PWD:/app" driver-inference:latest
 
 RUN mkdir -p /tmp/matplotlib && chown 1000:1000 /tmp/matplotlib
 USER 1000:1000
 
-CMD ["python", "models/CVAE.py"]
+CMD ["python", "models/driver.py"]

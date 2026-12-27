@@ -2,18 +2,17 @@
 
 Minimal repository for an end-to-end trajectory prediction model.
 
-The inference model is a conditional variational autoencoder (CVAE) that receives **one front-camera image only**. It does not use navigation commands, waypoints, maps, vehicle state, or a history of past trajectories. At generation time the image is the sole conditioning input.
+The inference model is a deterministic trajectory predictor (`Driver`) that receives **one front-camera image only**. It does not use navigation commands, waypoints, maps, vehicle state, or a history of past trajectories. The image is the sole input, and the model predicts one future trajectory.
 
 The repository contains:
 
-- the CVAE model definition and the trained checkpoint,
-- a deterministic `Driver` model (`models/driver.py`) with the same single-frame input and trajectory output,
-- a training script (`train.py`) for the `Driver` model,
+- the `Driver` model definition (`models/driver.py`) and the trained checkpoint (`weights/driver.pt`),
+- a training script (`train.py`) that produces the checkpoint with an L1 loss,
 - two samples from the `example/` folder,
-- a `main()` test that runs both CVAE samples and saves prediction plots,
+- a `main()` test that runs both samples through the model and saves prediction plots,
 - a Docker environment with every runtime dependency.
 
-Training code is in `train.py`; the container's default command remains the inference test.
+Training code is in `train.py`; the container's default command is the inference test.
 
 ---
 
@@ -36,17 +35,17 @@ Disk space: the CUDA base image is large (the base layer alone is about 4.1 GB),
 ### 1. Clone the repository
 
 Clone the repository using its Git URL and put it in a local directory named
-`cvae-inference`:
+`driver-inference`:
 
 ```bash
-git clone https://github.com/giovannilucente/e2e_compact.git cvae-inference
-cd cvae-inference
+git clone https://github.com/giovannilucente/e2e_compact.git driver-inference
+cd driver-inference
 ```
 
 Before building, confirm that the weights and example samples are present:
 
 ```bash
-ls -lh weights/best_model.pt
+ls -lh weights/driver.pt
 ls example/sample_0000/front_left.png
 ls example/sample_0100/front_left.png
 ```
@@ -56,7 +55,7 @@ Both sample directories and the checkpoint are required by the test.
 ### 2. Build the Docker image
 
 ```bash
-docker build -t cvae-inference:latest .
+docker build -t driver-inference:latest .
 ```
 
 The first build downloads the PyTorch CUDA runtime image and installs the few additional Python packages. Later builds are cached and much faster.
@@ -69,7 +68,7 @@ If the machine is behind a proxy, pass it to the build. Docker forwards `HTTP_PR
 docker build \
   --build-arg HTTP_PROXY=http://proxy:3128 \
   --build-arg HTTPS_PROXY=http://proxy:3128 \
-  -t cvae-inference:latest .
+  -t driver-inference:latest .
 ```
 
 ### 3. Run the inference test
@@ -81,7 +80,7 @@ mkdir -p plots
 
 docker run --rm --gpus all \
   -v "$PWD:/app" \
-  cvae-inference:latest
+  driver-inference:latest
 ```
 
 `--gpus all` is optional. Omit it to run on CPU:
@@ -89,13 +88,13 @@ docker run --rm --gpus all \
 ```bash
 docker run --rm \
   -v "$PWD:/app" \
-  cvae-inference:latest
+  driver-inference:latest
 ```
 
 The image's default command is:
 
 ```bash
-python models/CVAE.py
+python models/driver.py
 ```
 
 so no command needs to be passed to `docker run`. The plots are written to the mounted `plots/` directory on the host.
@@ -105,7 +104,7 @@ For an interactive shell, add `-it` and pass `bash`:
 ```bash
 docker run --rm -it --gpus all \
   -v "$PWD:/app" \
-  cvae-inference:latest bash
+  driver-inference:latest bash
 ```
 
 ### 4. Check the result
@@ -114,10 +113,10 @@ The container prints one line per sample and then `Test passed`:
 
 ```text
 Device: cuda
-Weights: /app/weights/best_model.pt
+Weights: /app/weights/driver.pt
 Example: /app/example (2 samples)
-[sample_0000] predicted (64, 30, 2) | endpoint: x=1.61±0.02 m, y=-0.02±0.02 m | plot: /app/plots/sample_0000_predictions.png
-[sample_0100] predicted (64, 30, 2) | endpoint: x=19.03±0.01 m, y=0.70±0.01 m | plot: /app/plots/sample_0100_predictions.png
+[sample_0000] predicted (1, 30, 2) | endpoint: x=6.58 m, y=-0.10 m | plot: /app/plots/sample_0000_predictions.png
+[sample_0100] predicted (1, 30, 2) | endpoint: x=13.27 m, y=1.24 m | plot: /app/plots/sample_0100_predictions.png
 Test passed. Plots saved to /app/plots
 ```
 
@@ -131,7 +130,7 @@ plots/
 └── sample_0100_predictions.png
 ```
 
-Each plot shows the front-camera image on the left and the 64 sampled future trajectories on the right. Both axes use the same scale, so 1 m forward and 1 m laterally occupy the same distance.
+Each plot shows the front-camera image on the left and the predicted trajectory on the right. Both axes use the same scale, so 1 m forward and 1 m laterally occupy the same distance.
 
 ---
 
@@ -141,39 +140,38 @@ These are the plots produced by the test for the two samples.
 
 **`sample_0000` — nearly stopped scene:**
 
-![sample_0000 predicted trajectories](plots/sample_0000_predictions.png)
+![sample_0000 predicted trajectory](plots/sample_0000_predictions.png)
 
 **`sample_0100` — moving scene:**
 
-![sample_0100 predicted trajectories](plots/sample_0100_predictions.png)
+![sample_0100 predicted trajectory](plots/sample_0100_predictions.png)
 
 ---
 
 ## What the test does
 
-For each of the two samples, `models/CVAE.py`:
+For each of the two samples, `models/driver.py`:
 
 1. Loads `front_left.png`.
-2. Resizes the shorter side to 256 pixels and center-pads or center-crops it to 256×256.
-3. Runs the image through the CVAE prior and decoder — no posterior encoder and no ground-truth trajectory are used.
-4. Samples 64 future trajectories of 30 steps, each step being a 2D delta.
-5. Converts the normalized deltas to meters with `cumsum(delta * 10.0)`.
+2. Resizes the shorter side to 256 pixels and center-crops it to 256×256, matching training.
+3. Runs the image through the ResNet-18 tokenizer and the transformer decoder.
+4. Predicts 30 future steps, each step a 2D delta.
+5. Converts the deltas to meters with `cumsum(delta * scale)`, where `scale` is read from the checkpoint (`1.0` for the shipped checkpoint).
 6. Verifies:
-   - the output shape is `(64, 30, 2)`,
+   - the output shape is `(1, 30, 2)`,
    - all values are finite,
-   - the mean endpoint is forward (`x > 0`),
-   - the sampled endpoints have non-zero spread.
-7. Saves a two-panel PNG with the camera image and the trajectories.
+   - the endpoint is forward (`x > 0`).
+7. Saves a two-panel PNG with the camera image and the trajectory.
 
 The camera image is the only per-sample input used by inference. The other files in each sample directory (`action.json`, `map.png`, waypoint files, other cameras) are left in place because they are part of the original data, but they are not read by this test.
 
-The black line in the right-hand plot is the mean of the 64 samples. The red star is the vehicle origin. Axes are in meters: `x` forward, `y` left.
+The blue line is the predicted trajectory, with a dot for each of the 30 future steps. The red star is the vehicle origin. Axes are in meters: `x` forward, `y` left.
 
 ---
 
 ## Training
 
-`train.py` trains the deterministic `Driver` model (`models/driver.py`) on `DatasetE2E` (`dataset.py`) with an L1 loss. The current front-camera frame is the only model input, and the target is the dataset's normalized per-step displacement (`metres / 10`). The model's output uses the same convention.
+`train.py` trains the deterministic `Driver` model (`models/driver.py`) on `DatasetE2E` (`dataset.py`) with an L1 loss. The current front-camera frame is the only model input, and the target is the dataset's per-step displacement in meters, i.e. 30 × 2D deltas over the 3-second horizon (10 Hz). `--scale` sets the normalization used by the dataset and stored in the checkpoint; the shipped checkpoint was trained with `--scale 1.0`, so its targets are in metres and inference does not rescale.
 
 `dataset.py` needs `tqdm`, which is installed from `requirements.txt`. The dataset itself is not part of the image; mount it when training.
 
@@ -189,18 +187,18 @@ In the container, mount the repository (so the code and `weights/` are the host'
 docker run --rm --gpus all \
   -v "$PWD:/app" \
   -v /path/to/training_dataset:/data:ro \
-  cvae-inference:latest \
+  driver-inference:latest \
   python train.py --data-root /data --epochs 50
 ```
 
 The checkpoint is written to the host's `weights/driver.pt`. The container user is UID 1000, so the host directory must be writable by that user (see Troubleshooting).
 
-Add `--no-pretrained` to avoid downloading ImageNet weights. The best checkpoint is written to `weights/driver.pt`; it stores the model state dict and the `model_kwargs` needed to rebuild the model.
+Training with `--no-pretrained` avoids downloading ImageNet weights. The checkpoint stores the model state dict, the `model_kwargs` needed to rebuild the model, and the `scale`; `pretrained` is saved as `False` because the backbone weights are already in the state dict. `models/driver.py` rebuilds the model from those kwargs, so inference always matches the trained configuration. The shipped `weights/driver.pt` is the best epoch from this script.
 
-The self-contained model test needs neither the dataset nor the checkpoint:
+To rerun the inference test in the container explicitly:
 
 ```bash
-docker run --rm -v "$PWD:/app" cvae-inference:latest python models/driver.py
+docker run --rm -v "$PWD:/app" driver-inference:latest python models/driver.py
 ```
 
 ---
@@ -209,27 +207,28 @@ docker run --rm -v "$PWD:/app" cvae-inference:latest python models/driver.py
 
 | Item | Value |
 |---|---|
-| Model | Single-frame conditional VAE (`CVAE`) |
-| Conditioning input | One `front_left.png` image, RGB 256×256 |
-| Future trajectory | 30 steps × 2D deltas |
-| Sampled trajectories | 64 |
+| Model | Deterministic `Driver` (ResNet-18 + transformer decoder) |
+| Input | One `front_left.png` image, RGB 256×256 |
+| Output | 30 steps × 2D per-step deltas |
+| Trajectories per image | 1 (deterministic) |
 | `hidden_dim` | 32 |
-| `latent_dim` | 64 |
+| `num_heads` | 4 |
+| `num_layers` | 3 |
 | `input_dim` | 2 |
 | `input_len` | 30 |
 | `img_size` | 256 |
 | `pretrained` | `False` |
-| Delta scale | 10.0 |
-| Weights | `weights/best_model.pt` (~43 MB) |
+| Delta scale | 1.0, so the deltas are in meters |
+| Weights | `weights/driver.pt` (~44 MB) |
 
 Architecture outline:
 
 - A ResNet-18 backbone tokenizes the image. It is constructed without pretrained weights, matching the checkpoint.
-- Image tokens condition a transformer encoder/decoder through cross-attention.
-- During generation, the image is passed through the prior head `pri(c)` to produce the latent distribution; the decoder consumes the sampled latent and the image tokens.
-- The trajectory vector tokenizer and posterior encoder are part of the model definition but are not used for generation.
-
-The model configuration in `main()` is intentionally matched to the checkpoint. Changing `hidden_dim`, `input_dim`, `input_len`, `img_size`, or `latent_dim` will make `load_state_dict` fail.
+- A learned query token per future step forms a 30-token trajectory sequence.
+- A stack of transformer decoder layers cross-attends the trajectory tokens to the image tokens.
+- A LayerNorm + linear head outputs the 2D delta for each step.
+- Inference integrates the deltas with `cumsum`; `main()` reads the architecture and the scale from the checkpoint's `model_kwargs`, so the inference code automatically matches the trained configuration.
+- A trajectory tokenizer (`enc_n`, a `VectorTokenizer`) is defined for checkpoint compatibility but is not used by the forward pass.
 
 ---
 
@@ -252,7 +251,7 @@ No calibrated intrinsic matrix or focal length is published for this camera, so 
 ## Repository layout
 
 ```text
-cvae-inference/
+driver-inference/
 ├── Dockerfile
 ├── requirements.txt
 ├── .dockerignore
@@ -261,11 +260,9 @@ cvae-inference/
 ├── dataset.py
 ├── train.py
 ├── models/
-│   ├── CVAE.py
 │   └── driver.py
 ├── weights/
-│   ├── best_model.pt
-│   └── driver.pt        # created by train.py
+│   └── driver.pt
 ├── example/
 │   ├── sample_0000/
 │   │   ├── front_left.png
@@ -344,12 +341,12 @@ docker run --rm --gpus all \
   -e HOME=/tmp \
   -e MPLCONFIGDIR="/tmp/matplotlib-$(id -u)" \
   -v "$PWD:/app" \
-  cvae-inference:latest
+  driver-inference:latest
 ```
 
 ### Missing weights or episode
 
-The test raises `FileNotFoundError` if the checkpoint or one of the two sample directories is missing. Confirm the paths shown in the Quick start section. These assets must be present in the mounted repository. The same error for `models/CVAE.py` itself means the repository was not mounted at `/app` (the `-v "$PWD:/app"` flag is missing).
+The test raises `FileNotFoundError` if the checkpoint or one of the two sample directories is missing. Confirm the paths shown in the Quick start section. These assets must be present in the mounted repository. The same error for `models/driver.py` itself means the repository was not mounted at `/app` (the `-v "$PWD:/app"` flag is missing).
 
 ### The build is slow
 
@@ -360,22 +357,22 @@ The base image contains CUDA, cuDNN, and PyTorch and is several gigabytes. The f
 Run the container without `--rm` to keep it, then inspect the logs and files:
 
 ```bash
-docker run --name cvae-inference-test --gpus all \
+docker run --name driver-inference-test --gpus all \
   -v "$PWD:/app" \
-  cvae-inference:latest
+  driver-inference:latest
 
-docker logs cvae-inference-test
-docker rm cvae-inference-test
+docker logs driver-inference-test
+docker rm driver-inference-test
 ```
 
 ---
 
 ## Notes and limitations
 
-- The released checkpoint was selected for trajectory reconstruction; the dataset used to reproduce it is not included.
-- The 64 trajectories from this checkpoint have low diversity: the sampled endpoints are very close to each other. The plots therefore show a tight bundle around the mean rather than a clearly multimodal distribution. The image-conditioned mean speed still differs strongly between the two samples (a nearly stopped scene versus a moving scene).
+- The model is deterministic: it predicts a single trajectory, so there is no multimodal sampling and the same input always produces the same output. The predicted speed still differs strongly between the two samples (a nearly stopped scene versus a moving scene).
 - Predictions are in the vehicle frame at the current frame: `x` forward, `y` left, in meters, over 30 future steps.
-- The model expects the same preprocessing used during training: shorter side resized to 256, then center-padded or center-cropped to 256×256.
+- The model expects the same preprocessing used during training: shorter side resized to 256, then center-cropped to 256×256. Example images are 464×256, so the crop removes 104 pixels from each side and keeps the central 78° of the horizontal field of view.
+- The dataset used to train the shipped checkpoint is not included.
 
 ---
 
