@@ -8,7 +8,7 @@ The repository contains:
 
 - the `Driver` model definition (`models/driver.py`) and the trained checkpoint (`weights/driver.pt`),
 - a training script (`train.py`) that produces the checkpoint with an L1 loss,
-- two samples from the `example/` folder,
+- three samples from the `example/` folder,
 - a `main()` test that runs both samples through the model and saves prediction plots,
 - a Docker environment with every runtime dependency.
 
@@ -48,9 +48,10 @@ Before building, confirm that the weights and example samples are present:
 ls -lh weights/driver.pt
 ls example/sample_0000/front_left.png
 ls example/sample_0100/front_left.png
+ls example/sample_0200/front_left.png
 ```
 
-Both sample directories and the checkpoint are required by the test.
+The checkpoint and the sample directories are required by the test.
 
 ### 2. Build the Docker image
 
@@ -114,20 +115,22 @@ The container prints one line per sample and then `Test passed`:
 ```text
 Device: cuda
 Weights: /app/weights/driver.pt
-Example: /app/example (2 samples)
+Example: /app/example (3 samples)
 [sample_0000] predicted (1, 30, 2) | endpoint: x=6.58 m, y=-0.10 m | plot: /app/plots/sample_0000_predictions.png
 [sample_0100] predicted (1, 30, 2) | endpoint: x=13.27 m, y=1.24 m | plot: /app/plots/sample_0100_predictions.png
+[sample_0200] predicted (1, 30, 2) | endpoint: x=33.62 m, y=-6.72 m | plot: /app/plots/sample_0200_predictions.png
 Test passed. Plots saved to /app/plots
 ```
 
 Exact endpoint values can differ slightly with hardware, PyTorch version, and floating-point behavior. The command exits non-zero if any check fails.
 
-Two plots are written to the mounted host directory:
+Three plots are written to the mounted host directory:
 
 ```text
 plots/
 ├── sample_0000_predictions.png
-└── sample_0100_predictions.png
+├── sample_0100_predictions.png
+└── sample_0200_predictions.png
 ```
 
 Each plot shows the front-camera image on the left and the predicted trajectory on the right. Both axes use the same scale, so 1 m forward and 1 m laterally occupy the same distance.
@@ -136,7 +139,7 @@ Each plot shows the front-camera image on the left and the predicted trajectory 
 
 ## Example predictions
 
-These are the plots produced by the test for the two samples.
+These are the plots produced by the test for the three samples.
 
 **`sample_0000` — nearly stopped scene:**
 
@@ -146,11 +149,17 @@ These are the plots produced by the test for the two samples.
 
 ![sample_0100 predicted trajectory](plots/sample_0100_predictions.png)
 
+**`sample_0200` — rural road with a right-hand bend:**
+
+![sample_0200 predicted trajectory](plots/sample_0200_predictions.png)
+
+The prediction for `sample_0200` covers 33.62 m in 3 s (about 40 km/h) and drifts 6.72 m to the right, following the bend visible in the camera image.
+
 ---
 
 ## What the test does
 
-For each of the two samples, `models/driver.py`:
+For each sample, `models/driver.py`:
 
 1. Loads `front_left.png`.
 2. Resizes the shorter side to 256 pixels and center-crops it to 256×256, matching training.
@@ -163,7 +172,7 @@ For each of the two samples, `models/driver.py`:
    - the endpoint is forward (`x > 0`).
 7. Saves a two-panel PNG with the camera image and the trajectory.
 
-The camera image is the only per-sample input used by inference. The other files in each sample directory (`action.json`, `map.png`, waypoint files, other cameras) are left in place because they are part of the original data, but they are not read by this test.
+The camera image is the only per-sample input used by inference. Only `front_left.png` is read from each sample directory; any other files are ignored.
 
 The blue line is the predicted trajectory, with a dot for each of the 30 future steps. The red star is the vehicle origin. Axes are in meters: `x` forward, `y` left.
 
@@ -265,17 +274,15 @@ driver-inference/
 │   └── driver.pt
 ├── example/
 │   ├── sample_0000/
-│   │   ├── front_left.png
-│   │   ├── action.json
-│   │   ├── map.png
-│   │   ├── observation_state_vehicle.json
-│   │   ├── observation_state_waypoints.json
-│   │   └── ... other camera images
-│   └── sample_0100/
-│       └── ... same structure
+│   │   └── front_left.png
+│   ├── sample_0100/
+│   │   └── front_left.png
+│   └── sample_0200/
+│       └── front_left.png
 └── plots/          # created by the test
     ├── sample_0000_predictions.png
-    └── sample_0100_predictions.png
+    ├── sample_0100_predictions.png
+    └── sample_0200_predictions.png
 ```
 
 `plots/` is a host-side output directory. Because the repository is mounted at `/app`, the plots are written here directly. The directory is excluded from the Docker build context.
@@ -346,7 +353,7 @@ docker run --rm --gpus all \
 
 ### Missing weights or episode
 
-The test raises `FileNotFoundError` if the checkpoint or one of the two sample directories is missing. Confirm the paths shown in the Quick start section. These assets must be present in the mounted repository. The same error for `models/driver.py` itself means the repository was not mounted at `/app` (the `-v "$PWD:/app"` flag is missing).
+The test raises `FileNotFoundError` if the checkpoint or a sample's `front_left.png` is missing. Confirm the paths shown in the Quick start section. These assets must be present in the mounted repository. The same error for `models/driver.py` itself means the repository was not mounted at `/app` (the `-v "$PWD:/app"` flag is missing).
 
 ### The build is slow
 
@@ -369,7 +376,7 @@ docker rm driver-inference-test
 
 ## Notes and limitations
 
-- The model is deterministic: it predicts a single trajectory, so there is no multimodal sampling and the same input always produces the same output. The predicted speed still differs strongly between the two samples (a nearly stopped scene versus a moving scene).
+- The model is deterministic: it predicts a single trajectory, so there is no multimodal sampling and the same input always produces the same output. The predicted speed still differs strongly across the samples (a nearly stopped scene, an urban cruise at about 16 km/h, and a fast bend at about 40 km/h).
 - Predictions are in the vehicle frame at the current frame: `x` forward, `y` left, in meters, over 30 future steps.
 - The model expects the same preprocessing used during training: shorter side resized to 256, then center-cropped to 256×256. Example images are 464×256, so the crop removes 104 pixels from each side and keeps the central 78° of the horizontal field of view.
 - The dataset used to train the shipped checkpoint is not included.

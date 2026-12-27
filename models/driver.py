@@ -224,10 +224,8 @@ def main():
         path for path in example_dir.iterdir()
         if path.is_dir() and path.name.startswith("sample_")
     )
-    if len(samples) != 2:
-        raise RuntimeError(
-            f"Expected the two samples in {example_dir}, found {len(samples)}"
-        )
+    if not samples:
+        raise RuntimeError(f"No samples found in {example_dir}")
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     print(f"Device: {device}")
