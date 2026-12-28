@@ -358,7 +358,7 @@ def save_prediction_plot(image, trajectory, output_path, sample_name):
 
 def main():
     root = Path(__file__).resolve().parents[1]
-    weights_path = root / "weights" / "best_model.pt"
+    weights_path = root / "weights" / "CVAE.pt"
     example_dir = root / EXAMPLE_NAME
     output_dir = root / "plots" / "cvae"
 

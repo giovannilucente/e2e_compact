@@ -5,7 +5,7 @@ Minimal repository for end-to-end trajectory prediction from a single front-came
 It contains two inference models:
 
 - **`Driver`** — a deterministic ResNet-18 + transformer model that predicts one trajectory (`models/driver.py`, `weights/driver.pt`).
-- **`CVAE`** — a conditional variational autoencoder that samples 64 future trajectories from the same image (`models/CVAE.py`, `weights/best_model.pt`). It is kept as the reference model.
+- **`CVAE`** — a conditional variational autoencoder that samples 64 future trajectories from the same image (`models/CVAE.py`, `weights/CVAE.pt`). It is kept as the reference model.
 
 Both models receive **one front-camera image only**. They do not use navigation commands, waypoints, maps, vehicle state, or a history of past trajectories.
 
@@ -49,7 +49,7 @@ Before building, confirm that the weights and example samples are present:
 
 ```bash
 ls -lh weights/driver.pt
-ls -lh weights/best_model.pt
+ls -lh weights/CVAE.pt
 ls example/sample_0000/front_left.png
 ls example/sample_0100/front_left.png
 ls example/sample_0200/front_left.png
@@ -153,7 +153,7 @@ The CVAE samples 64 trajectories per image. It writes its plots to `plots/cvae/`
 
 ```text
 Device: cuda
-Weights: /app/weights/best_model.pt
+Weights: /app/weights/CVAE.pt
 Example: /app/example (3 samples)
 [sample_0000] predicted (64, 30, 2) | endpoint: x=1.61±0.02 m, y=-0.02±0.02 m | plot: /app/plots/cvae/sample_0000_predictions.png
 [sample_0100] predicted (64, 30, 2) | endpoint: x=19.03±0.01 m, y=0.70±0.01 m | plot: /app/plots/cvae/sample_0100_predictions.png
@@ -265,7 +265,7 @@ Architecture outline:
 | `img_size` | 256 |
 | `pretrained` | `False` |
 | Delta scale | 10.0, applied when integrating the deltas |
-| Weights | `weights/best_model.pt` (~43 MB) |
+| Weights | `weights/CVAE.pt` (~43 MB) |
 
 Architecture outline:
 
@@ -307,7 +307,7 @@ driver-inference/
 │   ├── CVAE.py
 │   └── driver.py
 ├── weights/
-│   ├── best_model.pt
+│   ├── CVAE.pt
 │   └── driver.pt
 ├── example/
 │   ├── sample_0000/
