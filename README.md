@@ -117,9 +117,9 @@ The container prints one line per sample and then `Test passed`:
 Device: cuda
 Weights: /app/weights/driver.pt
 Example: /app/example (3 samples)
-[sample_0000] predicted (1, 30, 2) | endpoint: x=6.58 m, y=-0.10 m | plot: /app/plots/sample_0000_predictions.png
-[sample_0100] predicted (1, 30, 2) | endpoint: x=13.27 m, y=1.24 m | plot: /app/plots/sample_0100_predictions.png
-[sample_0200] predicted (1, 30, 2) | endpoint: x=33.62 m, y=-6.72 m | plot: /app/plots/sample_0200_predictions.png
+[sample_0000] predicted (1, 30, 2) | endpoint: x=7.83 m, y=-0.72 m | plot: /app/plots/sample_0000_predictions.png
+[sample_0100] predicted (1, 30, 2) | endpoint: x=15.28 m, y=1.26 m | plot: /app/plots/sample_0100_predictions.png
+[sample_0200] predicted (1, 30, 2) | endpoint: x=34.44 m, y=-6.08 m | plot: /app/plots/sample_0200_predictions.png
 Test passed. Plots saved to /app/plots
 ```
 
@@ -154,7 +154,7 @@ These are the plots produced by the test for the three samples.
 
 ![sample_0200 predicted trajectory](plots/sample_0200_predictions.png)
 
-The prediction for `sample_0200` covers 33.62 m in 3 s (about 40 km/h) and drifts 6.72 m to the right, following the bend visible in the camera image.
+The prediction for `sample_0200` covers 34.44 m in 3 s (about 41 km/h) and drifts 6.08 m to the right, following the bend visible in the camera image.
 
 ---
 
