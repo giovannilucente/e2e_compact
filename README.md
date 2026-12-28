@@ -1,11 +1,11 @@
-# End-to-end trajectory prediction — single-frame inference and training
+# End-to-end trajectory prediction — single-frame inference
 
 Minimal repository for end-to-end trajectory prediction from a single front-camera image.
 
 It contains two inference models:
 
-- **`Driver`** — a deterministic ResNet-18 + transformer model that predicts one trajectory (`models/driver.py`, `weights/driver.pt`). It is trained with `train.py` (L1 loss) and can be fine-tuned on Waymo with `dataset_waymo.py` and `train_waymo.py`.
-- **`CVAE`** — a conditional variational autoencoder that samples 64 future trajectories from the same image (`models/CVAE.py`, `weights/best_model.pt`). It is kept as the reference model; its training script is not included in this repository yet.
+- **`Driver`** — a deterministic ResNet-18 + transformer model that predicts one trajectory (`models/driver.py`, `weights/driver.pt`).
+- **`CVAE`** — a conditional variational autoencoder that samples 64 future trajectories from the same image (`models/CVAE.py`, `weights/best_model.pt`). It is kept as the reference model.
 
 Both models receive **one front-camera image only**. They do not use navigation commands, waypoints, maps, vehicle state, or a history of past trajectories.
 
@@ -15,7 +15,7 @@ The repository also contains:
 - a `main()` test for each model that runs every sample and saves prediction plots,
 - a Docker environment with every runtime dependency.
 
-Training code is in `train.py` (from scratch) and `train_waymo.py` (fine-tuning); the container's default command is the `Driver` inference test.
+This branch contains only the trained models and the inference code. The training pipeline (`dataset.py`, `train.py`, `dataset_waymo.py`, `train_waymo.py`) is kept on the `train` branch, which is also where the CVAE training script will live. The container's default command is the `Driver` inference test.
 
 ---
 
@@ -221,96 +221,6 @@ In the `Driver` plot, the blue line is the predicted trajectory, with a dot for 
 
 ---
 
-## Training
-
-`train.py` trains the deterministic `Driver` model (`models/driver.py`) on `DatasetE2E` (`dataset.py`) with an L1 loss. The current front-camera frame is the only model input, and the target is the dataset's per-step displacement in meters, i.e. 30 × 2D deltas over the 3-second horizon (10 Hz). `--scale` sets the normalization used by the dataset and stored in the checkpoint; the shipped checkpoint was trained with `--scale 1.0`, so its targets are in metres and inference does not rescale.
-
-`dataset.py` needs `tqdm`, which is installed from `requirements.txt`. The dataset itself is not part of the image; mount it when training.
-
-The CVAE is kept for inference and comparison; a training script for it is not part of this repository yet.
-
-On the host:
-
-```bash
-python train.py --data-root /path/to/training_dataset --epochs 50 --batch-size 16
-```
-
-In the container, mount the repository (so the code and `weights/` are the host's) and the dataset read-only:
-
-```bash
-docker run --rm --gpus all \
-  -v "$PWD:/app" \
-  -v /path/to/training_dataset:/data:ro \
-  driver-inference:latest \
-  python train.py --data-root /data --epochs 50
-```
-
-The checkpoint is written to the host's `weights/driver.pt`. The container user is UID 1000, so the host directory must be writable by that user (see Troubleshooting).
-
-Training with `--no-pretrained` avoids downloading ImageNet weights. The checkpoint stores the model state dict, the `model_kwargs` needed to rebuild the model, and the `scale`; `pretrained` is saved as `False` because the backbone weights are already in the state dict. `models/driver.py` rebuilds the model from those kwargs, so inference always matches the trained configuration. The shipped `weights/driver.pt` is the best epoch from this script.
-
-To rerun the inference test in the container explicitly:
-
-```bash
-docker run --rm -v "$PWD:/app" driver-inference:latest python models/driver.py
-```
-
-### Waymo fine-tuning
-
-`train_waymo.py` fine-tunes the pretrained `weights/driver.pt` on the Waymo dataset (`dataset_waymo.py`) with the same L1 loss. The architecture, prediction horizon (`input_len`), and target scale are read from the checkpoint, so the fine-tuned model is saved in the same format and can be tested with `models/driver.py`.
-
-Waymo scenes follow this layout:
-
-```text
-waymoE2E/
-├── training_000/
-│   └── scene_000/
-│       ├── cameras/
-│       │   ├── FRONT.jpg
-│       │   └── ... (FRONT_LEFT, ..., REAR_RIGHT)
-│       ├── past_trajectory.npy
-│       ├── future_trajectory.npy
-│       └── metadata.json        # optional
-└── val_000/
-    └── scene_000/...
-```
-
-The loader uses the official `training_*` and `val_*` splits. Only the `FRONT` camera is read (`--camera` selects another one); trajectories are in metres and are converted to per-step deltas divided by the checkpoint's scale (`1.0`). Trajectories shorter than the 30-step horizon are padded by repeating the last displacement (constant-velocity extrapolation), and longer ones are truncated.
-
-On the host:
-
-```bash
-python train_waymo.py \
-  --data-root /path/to/waymoE2E \
-  --init weights/driver.pt \
-  --output weights/driver_waymo.pt \
-  --epochs 10 --batch-size 8 --lr 1e-4
-```
-
-The defaults are set up for fine-tuning: 10 epochs, batch size 8, learning rate `1e-4`, and the official `training`/`val` splits. `--max-samples` limits each split for quick experiments, and `--val-split ""` disables validation. The best validation checkpoint is written to `weights/driver_waymo.pt`. Set `WAYMO_DATA_ROOT` instead of `--data-root` if the dataset location is fixed.
-
-In the container, mount the repository and the dataset read-only:
-
-```bash
-docker run --rm --gpus all \
-  -v "$PWD:/app" \
-  -v /path/to/waymoE2E:/data:ro \
-  driver-inference:latest \
-  python train_waymo.py --data-root /data --epochs 10
-```
-
-Test the fine-tuned checkpoint on the example frames, keeping the pretrained plots untouched:
-
-```bash
-python models/driver.py \
-  --weights weights/driver_waymo.pt \
-  --output-dir plots/waymo
-```
-
-`--weights` and `--output-dir` also work in the container, e.g. `docker run --rm -v "$PWD:/app" driver-inference:latest python models/driver.py --weights weights/driver_waymo.pt --output-dir plots/waymo`.
-
----
-
 ## Models and checkpoints
 
 ### Driver
@@ -393,10 +303,6 @@ driver-inference/
 ├── .dockerignore
 ├── LICENSE
 ├── README.md
-├── dataset.py
-├── dataset_waymo.py
-├── train.py
-├── train_waymo.py
 ├── models/
 │   ├── CVAE.py
 │   └── driver.py
@@ -433,7 +339,6 @@ driver-inference/
   - `numpy==2.2.6`
   - `pillow==13.0.0`
   - `matplotlib==3.11.2`
-  - `tqdm==4.67.3`
 - `torch 2.7.1` is pinned because it still provides `sm_70` kernels for the Tesla V100; it also runs on sm_75+ GPUs.
 - Copied into the image:
   - `requirements.txt` (used at build time)
@@ -443,7 +348,7 @@ driver-inference/
 - Matplotlib uses the non-interactive `Agg` backend, so no display is required.
 - Proxy settings are accepted as build arguments and are not stored in the image.
 
-Mount the repository at `/app`, and the training data wherever you keep it. Nothing from the working tree is baked in.
+Mount the repository at `/app`. Nothing from the working tree is baked in.
 
 ---
 
@@ -466,13 +371,13 @@ docker run --rm --gpus all pytorch/pytorch:2.7.1-cuda12.6-cudnn9-runtime nvidia-
 
 If the second command fails, fix the NVIDIA Container Toolkit setup. Alternatively, omit `--gpus all` and run on CPU.
 
-### Permission denied when writing plots or checkpoints
+### Permission denied when writing plots
 
-The image runs as UID/GID `1000:1000`. If your host user has a different UID/GID, the container cannot write into the mounted repository. Either make the output directories writable:
+The image runs as UID/GID `1000:1000`. If your host user has a different UID/GID, the container cannot write into the mounted repository. Either make the output directory writable:
 
 ```bash
-mkdir -p plots weights
-chmod 777 plots weights
+mkdir -p plots
+chmod 777 plots
 ```
 
 or run the container as your own user (the mounted directory must be writable by that user):
@@ -515,7 +420,7 @@ docker rm driver-inference-test
 - The `CVAE` samples 64 trajectories from a prior. Their spread is small (typically a few centimetres at the endpoint), so it behaves almost deterministically for these inputs.
 - Predictions from either model are in the vehicle frame at the current frame: `x` forward, `y` left, in meters, over 30 future steps.
 - Both models expect the same preprocessing used during training: shorter side resized to 256, then center-cropped to 256×256. Example images are 464×256, so the crop removes 104 pixels from each side and keeps the central 78° of the horizontal field of view.
-- The dataset used to train the shipped checkpoint is not included, nor is the Waymo dataset used for fine-tuning. `dataset_waymo.py` expects the layout documented in the fine-tuning section.
+- The datasets used to train the checkpoints are not included. The training pipeline lives on the `train` branch.
 
 ---
 
