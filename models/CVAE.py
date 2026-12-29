@@ -357,10 +357,23 @@ def save_prediction_plot(image, trajectory, output_path, sample_name):
 
 
 def main():
+    import argparse
+
     root = Path(__file__).resolve().parents[1]
-    weights_path = root / "weights" / "CVAE.pt"
-    example_dir = root / EXAMPLE_NAME
-    output_dir = root / "plots" / "cvae"
+    parser = argparse.ArgumentParser(
+        description="Test a trained CVAE model on the example front-camera images."
+    )
+    parser.add_argument("--weights", default=str(root / "weights" / "CVAE.pt"),
+                        help="CVAE checkpoint to test")
+    parser.add_argument("--examples", default=str(root / EXAMPLE_NAME),
+                        help="directory containing sample_*/front_left.png")
+    parser.add_argument("--output-dir", default=str(root / "plots" / "cvae"),
+                        help="directory for the prediction plots")
+    args = parser.parse_args()
+
+    weights_path = Path(args.weights)
+    example_dir = Path(args.examples)
+    output_dir = Path(args.output_dir)
 
     if not weights_path.is_file():
         raise FileNotFoundError(f"Missing weights: {weights_path}")

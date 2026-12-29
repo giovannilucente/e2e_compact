@@ -51,17 +51,33 @@ class DatasetE2E(Dataset):
         scale=1.0,
         max_samples=None,
         camera_names=None,
+        preprocessing="bottom_crop",
     ):
         self.root_dir = root_dir
-        self.transform = transforms.Compose([
-            self.resize_and_crop_bottom,
-            transforms.ToTensor(),
-        ])
         self.split = split
         self.future_traj_points = future_traj_points
         self.past_traj_points = past_traj_points
         self.img_size = img_size
         self.scale = scale
+        self.preprocessing = preprocessing
+
+        if preprocessing == "bottom_crop":
+            # Used by the Driver: fill a square by cropping the bottom.
+            self.transform = transforms.Compose([
+                self.resize_and_crop_bottom,
+                transforms.ToTensor(),
+            ])
+        elif preprocessing == "resize_short_side":
+            # Used by the CVAE: resize the short side, then center-pad.
+            self.transform = transforms.Compose([
+                self.resize_short_side_and_pad,
+                transforms.ToTensor(),
+            ])
+        else:
+            raise ValueError(
+                f"Unknown preprocessing '{preprocessing}'; choose from "
+                f"'bottom_crop' or 'resize_short_side'"
+            )
 
         if camera_names is None:
             camera_names = ALL_CAMERAS
@@ -137,6 +153,28 @@ class DatasetE2E(Dataset):
         if new_h > target:
             top = new_h - target
             img = img.crop((0, top, target, new_h))
+
+        return img
+
+    def resize_short_side_and_pad(self, img):
+        """Resize the short side to ``img_size`` and center-pad to a square.
+
+        This matches ``models/CVAE.py``'s inference preprocessing.
+        """
+        target = self.img_size
+        img = transforms.functional.resize(img, target)
+        w, h = img.size
+
+        pad_w = target - w
+        pad_h = target - h
+        left = pad_w // 2
+        top = pad_h // 2
+
+        img = transforms.functional.pad(
+            img,
+            [left, top, pad_w - left, pad_h - top],
+            fill=0,
+        )
 
         return img
 

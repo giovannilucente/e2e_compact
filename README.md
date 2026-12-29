@@ -227,7 +227,7 @@ In the `Driver` plot, the blue line is the predicted trajectory, with a dot for 
 
 `dataset.py` needs `tqdm`, which is installed from `requirements.txt`. The dataset itself is not part of the image; mount it when training.
 
-The CVAE is kept for inference and comparison; a training script for it is not part of this repository yet.
+The CVAE is loaded from `weights/CVAE.pt` for inference. A from-scratch CVAE training script is not included yet; `train_cvae_waymo.py` fine-tunes the pretrained model on Waymo (see below).
 
 On the host:
 
@@ -308,6 +308,32 @@ python models/driver.py \
 ```
 
 `--weights` and `--output-dir` also work in the container, e.g. `docker run --rm -v "$PWD:/app" driver-inference:latest python models/driver.py --weights weights/driver_waymo.pt --output-dir plots/waymo`.
+
+### CVAE fine-tuning
+
+`train_cvae_waymo.py` fine-tunes the pretrained `weights/CVAE.pt` on the same Waymo dataset. The architecture (`--hidden-dim`, `--latent-dim`, `--input-dim`, `--input-len`) defaults to the shipped checkpoint, the training loss is the same ELBO used for pretraining (MSE reconstruction plus weighted KL, `--beta`), and the targets are normalized by `--scale` (`10.0`, the CVAE's inference scale). Other scale values print a warning, because `models/CVAE.py` integrates with `10.0`.
+
+Image preprocessing matters here: the CVAE was trained and tested with "resize the short side to 256, then center-pad", not the Driver's bottom crop. `dataset_waymo.py` exposes both through `preprocessing`, and `train_cvae_waymo.py` uses `"resize_short_side"`, which matches `models/CVAE.py`'s preprocessing exactly.
+
+On the host:
+
+```bash
+python train_cvae_waymo.py \
+  --data-root /path/to/waymoE2E \
+  --init weights/CVAE.pt \
+  --output weights/CVAE_waymo.pt \
+  --epochs 10 --batch-size 8 --lr 1e-4
+```
+
+The best validation checkpoint is written to `weights/CVAE_waymo.pt` as a plain `state_dict`, like the pretrained file. Test it on the example frames, keeping the pretrained plots untouched:
+
+```bash
+python models/CVAE.py \
+  --weights weights/CVAE_waymo.pt \
+  --output-dir plots/cvae_waymo
+```
+
+In the container, mount the repository and the dataset read-only, e.g. `docker run --rm --gpus all -v "$PWD:/app" -v /path/to/waymoE2E:/data:ro driver-inference:latest python train_cvae_waymo.py --data-root /data --epochs 10`.
 
 ---
 
@@ -396,6 +422,7 @@ driver-inference/
 ├── dataset.py
 ├── dataset_waymo.py
 ├── train.py
+├── train_cvae_waymo.py
 ├── train_waymo.py
 ├── models/
 │   ├── CVAE.py
